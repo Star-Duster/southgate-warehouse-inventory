@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Southgate Warehouse Item Lookup</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f4f6f8;
+      margin: 0;
+      padding: 16px;
+      color: #111;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 440px;
+      margin: 0 auto;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .search-box {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .search-box input {
+      flex: 1;
+      padding: 10px 12px;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+    }
+    .search-box button {
+      padding: 10px 16px;
+      font-size: 16px;
+      font-weight: 700;
+      background: #861F41;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .row {
+      padding: 10px 0;
+      border-bottom: 1px solid #eee;
+      font-size: 18px;
+    }
+    .row:last-child { border-bottom: none; }
+    .label { font-weight: 700; color: #333; }
+    .val { color: #111; }
+    .highlight { font-size: 22px; font-weight: 800; color: #861F41; }
+    .status { text-align: center; color: #555; padding: 20px 0; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <form class="search-box" onsubmit="manualSearch(event)">
+      <input type="text" id="itemInput" placeholder="Enter Item # (e.g. 0167)" inputmode="numeric">
+      <button type="submit">Look Up</button>
+    </form>
+    <div id="output" class="status">Loading live inventory...</div>
+  </div>
+
+  <script>
+    // 1. PASTE YOUR GOOGLE SHEET ID BETWEEN THE QUOTES BELOW:
+    const SHEET_ID = "1c5Ip3U8R9vsNcwuaHdklxXekqBkqN2Y-KAr2Cu7VFtc";
+    const TAB_NAME = "Master_Items";
+
+    let inventoryMap = {};
+
+    function padItem(val) {
+      const s = String(val ?? "").trim();
+      return /^\d+$/.test(s) ? s.padStart(4, "0") : s;
+    }
+
+    function renderItem(itemCode) {
+      const out = document.getElementById("output");
+      const code = padItem(itemCode);
+
+      if (!code) {
+        out.innerHTML = '<div class="status">Scan a bay QR code or enter an item number above.</div>';
+        return;
+      }
+
+      const item = inventoryMap[code];
+      if (!item) {
+        out.innerHTML = `<div class="status">Item <strong>${code}</strong> not found in ${TAB_NAME}.</div>`;
+        return;
+      }
+
+      document.title = `Item ${item.item} - ${item.name}`;
+      out.innerHTML = `
+        <div class="row"><span class="label">Item Number:</span> <span class="highlight">${item.item}</span></div>
+        <div class="row"><span class="label">Item Name:</span> <span class="val">${item.name}</span></div>
+        <div class="row"><span class="label">Pack size:</span> <span class="val">${item.pack}</span></div>
+        <div class="row"><span class="label">Location:</span> <span class="val">${item.location}</span></div>
+        <div class="row"><span class="label">Sequence:</span> <span class="val">${item.seq}</span></div>
+        <div class="row"><span class="label">On_Hand:</span> <span class="val">${item.onHand}</span></div>
+        <div class="row"><span class="label">Printed Transfers:</span> <span class="val">${item.transfers}</span></div>
+        <div class="row"><span class="label">Available:</span> <span class="val">${item.available}</span></div>
+        <div class="row"><span class="label">Notes:</span> <span class="val">${item.notes}</span></div>
+      `;
+    }
+
+    function manualSearch(e) {
+      e.preventDefault();
+      const val = document.getElementById("itemInput").value.trim();
+      if (!val) return;
+      const url = new URL(window.location);
+      url.searchParams.set("item", padItem(val));
+      window.history.replaceState({}, "", url);
+      renderItem(val);
+    }
+
+    // Google Visualization JSONP callback (avoids CORS & works on every mobile browser)
+    window.google = { visualization: { Query: { setResponse: function(response) {
+      try {
+        const rows = response.table.rows;
+        rows.forEach(r => {
+          const c = r.c || [];
+          const getVal = (idx) => (c[idx] && c[idx].v !== null && c[idx].v !== undefined)
+            ? (c[idx].f || String(c[idx].v))
+            : "";
+
+          const rawCode = getVal(0).trim();
+          if (!rawCode || rawCode.toLowerCase() === "item") return;
+
+          const code = padItem(rawCode);
+          inventoryMap[code] = {
+            item: code,
+            name: getVal(1),
+            pack: getVal(2),
+            location: getVal(3),
+            seq: padItem(getVal(4)),
+            onHand: getVal(5),
+            transfers: getVal(6),
+            available: getVal(7),
+            notes: getVal(8)
+          };
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        const targetItem = params.get("item");
+        if (targetItem) {
+          document.getElementById("itemInput").value = padItem(targetItem);
+        }
+        renderItem(targetItem);
+      } catch (err) {
+        document.getElementById("output").innerHTML =
+          '<div class="status">Error reading sheet data. Verify Sheet ID and sharing permissions.</div>';
+      }
+    }}}};
+
+    const script = document.createElement("script");
+    script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(TAB_NAME)}`;
+    script.onerror = () => {
+      document.getElementById("output").innerHTML =
+        '<div class="status">Could not connect to Google Sheet. Check that sharing is set to "Anyone with the link - Viewer".</div>';
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
