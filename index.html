@@ -12,13 +12,9 @@
       padding: 16px;
       color: #111;
     }
-    .card {
-      background: #fff;
-      border-radius: 12px;
-      padding: 20px;
+    .container {
       max-width: 440px;
       margin: 0 auto;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
     }
     .search-box {
       display: flex;
@@ -31,6 +27,7 @@
       font-size: 16px;
       border: 1px solid #ccc;
       border-radius: 8px;
+      background: #fff;
     }
     .search-box button {
       padding: 10px 16px;
@@ -42,6 +39,23 @@
       border-radius: 8px;
       cursor: pointer;
     }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .badge {
+      display: inline-block;
+      background: #861F41;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 99px;
+      margin-bottom: 8px;
+    }
     .row {
       padding: 10px 0;
       border-bottom: 1px solid #eee;
@@ -51,23 +65,32 @@
     .label { font-weight: 700; color: #333; }
     .val { color: #111; }
     .highlight { font-size: 22px; font-weight: 800; color: #861F41; }
-    .status { text-align: center; color: #555; padding: 20px 0; font-size: 16px; }
+    .status {
+      background: #fff;
+      border-radius: 12px;
+      text-align: center;
+      color: #555;
+      padding: 24px 16px;
+      font-size: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
   </style>
 </head>
 <body>
-  <div class="card">
+  <div class="container">
     <form class="search-box" onsubmit="manualSearch(event)">
-      <input type="text" id="itemInput" placeholder="Enter Item # (e.g. 0167)" inputmode="numeric">
+      <input type="text" id="itemInput" placeholder="Enter Item # (e.g. 6390)" inputmode="numeric">
       <button type="submit">Look Up</button>
     </form>
     <div id="output" class="status">Loading live inventory...</div>
   </div>
 
   <script>
-    // 1. PASTE YOUR GOOGLE SHEET ID BETWEEN THE QUOTES BELOW:
-    const SHEET_ID = "1c5Ip3U8R9vsNcwuaHdklxXekqBkqN2Y-KAr2Cu7VFtc";
+    // PASTE YOUR GOOGLE SHEET ID BETWEEN THE QUOTES BELOW:
+    const SHEET_ID = "YOUR_SPREADSHEET_ID_HERE";
     const TAB_NAME = "Master_Items";
 
+    // Maps each item number to an ARRAY of pack-size records
     let inventoryMap = {};
 
     function padItem(val) {
@@ -84,24 +107,28 @@
         return;
       }
 
-      const item = inventoryMap[code];
-      if (!item) {
+      const items = inventoryMap[code];
+      if (!items || items.length === 0) {
         out.innerHTML = `<div class="status">Item <strong>${code}</strong> not found in ${TAB_NAME}.</div>`;
         return;
       }
 
-      document.title = `Item ${item.item} - ${item.name}`;
-      out.innerHTML = `
-        <div class="row"><span class="label">Item Number:</span> <span class="highlight">${item.item}</span></div>
-        <div class="row"><span class="label">Item Name:</span> <span class="val">${item.name}</span></div>
-        <div class="row"><span class="label">Pack size:</span> <span class="val">${item.pack}</span></div>
-        <div class="row"><span class="label">Location:</span> <span class="val">${item.location}</span></div>
-        <div class="row"><span class="label">Sequence:</span> <span class="val">${item.seq}</span></div>
-        <div class="row"><span class="label">On_Hand:</span> <span class="val">${item.onHand}</span></div>
-        <div class="row"><span class="label">Printed Transfers:</span> <span class="val">${item.transfers}</span></div>
-        <div class="row"><span class="label">Available:</span> <span class="val">${item.available}</span></div>
-        <div class="row"><span class="label">Notes:</span> <span class="val">${item.notes}</span></div>
-      `;
+      document.title = `Item ${code} - ${items[0].name}`;
+
+      out.innerHTML = items.map((item, idx) => `
+        <div class="card">
+          ${items.length > 1 ? `<div class="badge">Pack ${idx + 1} of ${items.length}: ${item.pack}</div>` : ""}
+          <div class="row"><span class="label">Item Number:</span> <span class="highlight">${item.item}</span></div>
+          <div class="row"><span class="label">Item Name:</span> <span class="val">${item.name}</span></div>
+          <div class="row"><span class="label">Pack size:</span> <span class="val">${item.pack}</span></div>
+          <div class="row"><span class="label">Location:</span> <span class="val">${item.location}</span></div>
+          <div class="row"><span class="label">Sequence:</span> <span class="val">${item.seq}</span></div>
+          <div class="row"><span class="label">On_Hand:</span> <span class="val">${item.onHand}</span></div>
+          <div class="row"><span class="label">Printed Transfers:</span> <span class="val">${item.transfers}</span></div>
+          <div class="row"><span class="label">Available:</span> <span class="val">${item.available}</span></div>
+          <div class="row"><span class="label">Notes:</span> <span class="val">${item.notes}</span></div>
+        </div>
+      `).join("");
     }
 
     function manualSearch(e) {
@@ -114,7 +141,6 @@
       renderItem(val);
     }
 
-    // Google Visualization JSONP callback (avoids CORS & works on every mobile browser)
     window.google = { visualization: { Query: { setResponse: function(response) {
       try {
         const rows = response.table.rows;
@@ -128,7 +154,11 @@
           if (!rawCode || rawCode.toLowerCase() === "item") return;
 
           const code = padItem(rawCode);
-          inventoryMap[code] = {
+          if (!inventoryMap[code]) {
+            inventoryMap[code] = [];
+          }
+
+          inventoryMap[code].push({
             item: code,
             name: getVal(1),
             pack: getVal(2),
@@ -138,7 +168,7 @@
             transfers: getVal(6),
             available: getVal(7),
             notes: getVal(8)
-          };
+          });
         });
 
         const params = new URLSearchParams(window.location.search);
